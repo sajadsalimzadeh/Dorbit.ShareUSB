@@ -9,7 +9,7 @@ using Dorbit.ShareUSB.Core;
 
 internal static class ShareUsbServiceChecks
 {
-    public static async Task RunAsync(Uri? hub, Action<bool, string> check, CancellationToken ct)
+    public static async Task RunAsync(Action<bool, string> check, CancellationToken ct)
     {
         var directory = Path.Combine(Path.GetTempPath(), "Dorbit-shared-service-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -38,18 +38,13 @@ internal static class ShareUsbServiceChecks
         check(true, "A second device's credentials cannot unlock the first device");
         await SharedServiceClient.CheckAccessAsync(service.Address, "1-1", "bt-password", ct);
         check(true, "Device-specific credential preflight succeeds");
-        if (hub is not null) await HubFixture.Upsert(hub, "shared-service", "Shared-service-password-123", ct);
-        var published = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var provider = hub is null ? null : new ProviderAgent(hub, "shared-service", "Shared-service-password-123", service.Address.Port)
-        { StatusChanged = text => { if (text.StartsWith("BASE_URL: ")) published.TrySetResult(new Uri(text[10..])); } };
-        var providerTask = provider?.RunAsync(lifetime.Token) ?? Task.CompletedTask;
         try
         {
-            var baseUrl = hub is null ? service.Address : await published.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            var baseUrl = service.Address;
             var remote = await SharedServiceClient.DiscoverAsync(baseUrl, ct);
-            check(remote.Count == 3 && remote.Select(d => d.Id).SequenceEqual(local.Select(d => d.Id)), hub is null ? "Direct service exposes the complete shared-device catalogue" : "One Hub tunnel exposes the same complete shared-device catalogue");
+            check(remote.Count == 3 && remote.Select(d => d.Id).SequenceEqual(local.Select(d => d.Id)), "Direct service exposes the complete shared-device catalogue");
             await Reject(baseUrl, "1-1", "wrong-password", HttpStatusCode.Unauthorized);
-            check(true, hub is null ? "Wrong device password rejected before direct WebSocket upgrade" : "Wrong device password rejected before WebSocket upgrade through Hub");
+            check(true, "Wrong device password rejected before direct WebSocket upgrade");
             await Reject(baseUrl, "9-9", null, HttpStatusCode.NotFound);
             check(true, "Unshared device has no connection endpoint");
 
@@ -57,7 +52,7 @@ internal static class ShareUsbServiceChecks
             using (var second = await Connect(baseUrl, "2-2", "serial-password"))
             {
                 await Import(first, "1-1", 0); await Import(second, "2-2", 0);
-                check(true, hub is null ? "Two different USB devices import simultaneously through the direct service" : "Two different USB devices import simultaneously through one service port and one Hub tunnel");
+                check(true, "Two different USB devices import simultaneously through the direct service");
                 await Reject(baseUrl, "1-1", "bt-password", HttpStatusCode.Conflict);
                 check(true, "A device rejects its second consumer before WebSocket upgrade");
                 var busy = await SharedServiceClient.DiscoverAsync(baseUrl, ct);
@@ -148,7 +143,7 @@ internal static class ShareUsbServiceChecks
             var endpoint = SharedServiceClient.ConnectionAddress(baseUrl, "3-3");
             using (var bridgeStop = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                var bridge = new ConsumerListener(endpoint, 0, rawTransport: false);
+                var bridge = new ConsumerListener(endpoint, 0);
                 var closedStreams = 0;
                 bridge.StreamClosed += () => Interlocked.Increment(ref closedStreams);
                 var rejectedStream = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -199,7 +194,6 @@ internal static class ShareUsbServiceChecks
         finally
         {
             await lifetime.CancelAsync(); native.Stop(); registry.DisconnectAll();
-            try { await providerTask; } catch (OperationCanceledException) { }
             await nativeTask; Directory.Delete(directory, true);
         }
 

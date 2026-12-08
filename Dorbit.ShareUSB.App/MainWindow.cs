@@ -4,7 +4,6 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Dorbit.ShareUSB.Core.Network;
 using Dorbit.ShareUSB.Core;
 using Dorbit.ShareUSB.Core.Platform;
 using System.Net;
@@ -13,9 +12,8 @@ namespace Dorbit.ShareUSB.App;
 
 public sealed partial class MainWindow : Window
 {
-    private readonly TextBox servicePort = Input("4000"), localAddress = ReadOnly(), publicAddress = ReadOnly();
+    private readonly TextBox servicePort = Input("4000"), localAddress = ReadOnly();
     private readonly CheckBox allowLan = new() { Content = "Allow direct LAN access on this same port" };
-    private readonly TextBox hub = Input("https://hub.example.com"), hubUser = Input(), hubPassword = Secret();
     private TextBox devicePassword = Secret();
     private readonly TextBox address = Input("http://127.0.0.1:4000/");
     private readonly CheckBox startup = new() { Content = "Run sharing before sign-in (Windows service)" };
@@ -32,9 +30,8 @@ public sealed partial class MainWindow : Window
     private readonly string dataDirectory;
     private readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private ShareUsbSettings savedSettings = new();
-    private bool serviceManaged, sharingEnabled = true, publishEnabled, refreshing;
+    private bool serviceManaged, sharingEnabled = true, refreshing;
     private ShareUsbService? service;
-    private RunningSession? hubSession;
     private bool closing;
 
     public MainWindow(string? dataDirectory = null, int? initialPort = null)
@@ -45,7 +42,7 @@ public sealed partial class MainWindow : Window
         registry = new SharedDeviceRegistry(Path.Combine(directory, "shares.json"), backendReady: false);
         registry.Changed += () => Dispatcher.UIThread.Post(() => _ = RenderShares());
         Icon = AppAssets.WindowIcon; Title = "Dorbit · ShareUSB"; Width = 1120; Height = 780; MinWidth = 860; MinHeight = 620;
-        hub.MinWidth = 300; Background = new SolidColorBrush(Color.Parse("#0B1220"));
+        Background = new SolidColorBrush(Color.Parse("#0B1220"));
         BuildLayout();
         RestoreSettings(); CheckDependencies(); _ = RenderShares();
         startup.IsEnabled = IsMachineProfile;
@@ -82,18 +79,16 @@ public sealed partial class MainWindow : Window
         await serviceGate.WaitAsync(lifetime.Token);
         try
         {
-            if (hubSession is not null) { await hubSession.StopAsync(); hubSession = null; publicAddress.Text = ""; }
             if (service is not null) { await service.DisposeAsync(); service = null; }
             localAddress.Text = ""; SetServiceStatus("Starting internal service…");
             service = await ShareUsbService.StartAsync(registry, port, allowLan.IsChecked == true, lifetime.Token);
             servicePort.Text = service.Address.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
             localAddress.Text = $"http://127.0.0.1:{service.Address.Port}/";
-            SetServiceStatus($"Service listening on port {service.Address.Port} · {(allowLan.IsChecked == true ? "LAN and loopback" : "loopback / Hub mode")}");
+            SetServiceStatus($"Service listening on port {service.Address.Port} · {(allowLan.IsChecked == true ? "LAN and loopback" : "loopback")}");
             SaveSettings(); Write($"Internal service started: {localAddress.Text}");
         }
         catch { SetServiceStatus("Service stopped · choose an available port in Settings"); throw; }
         finally { serviceGate.Release(); }
-        if (publishEnabled && hubSession is null) await PublishService();
     }
     private void CheckDependencies() => dependencyStatus.Text = !OperatingSystem.IsWindows()
         ? "The service and interface are cross-platform. USB driver operations currently require Windows."
@@ -101,7 +96,7 @@ public sealed partial class MainWindow : Window
     private async Task Install(bool provider)
     {
         if (await Confirm("Install USB driver", provider
-            ? "Install bundled usbipd-win 5.3.0? The vendor installer adds a service and a LAN firewall rule. Hub mode needs no inbound firewall opening."
+            ? "Install bundled usbipd-win 5.3.0? The vendor installer adds a service and a LAN firewall rule."
             : "Install bundled USBip 0.9.8.1 and its signed virtual USB driver? USB hubs may restart briefly. The vendor installer shows its license and installation prompts."))
         { await DependencyInstaller.InstallAsync(provider); CheckDependencies(); Write("Installer finished. Restart if requested by the installer."); }
     }
@@ -199,26 +194,6 @@ public sealed partial class MainWindow : Window
             Field("New device password", password), error, Row(save, cancel) } };
         await dialog.ShowDialog(this);
     }
-    private async Task PublishService()
-    {
-        if (service is null && !serviceManaged) throw new InvalidOperationException("Start the internal service in Settings first.");
-        if (hubSession is { Task.IsCompleted: false }) throw new InvalidOperationException("This service is already published. Stop its active connection first.");
-        var uri = ParseAddress(hub.Text);
-        var password = HubPassword();
-        if (string.IsNullOrWhiteSpace(hubUser.Text) || string.IsNullOrEmpty(password)) throw new ArgumentException("Hub username and password are required.");
-        publishEnabled = true; SaveSettings();
-        if (serviceManaged) { Write("Background Hub publishing enabled."); return; }
-        var session = AddSession("hub", "Hub · entire ShareUSB service"); hubSession = session;
-        var provider = new ProviderAgent(uri, hubUser.Text!, password, service!.Address.Port)
-        {
-            StatusChanged = text =>
-            {
-                Update(session, text);
-                if (text.StartsWith("BASE_URL: ", StringComparison.Ordinal)) Dispatcher.UIThread.Post(() => { session.Address.Text = text[10..]; publicAddress.Text = text[10..]; });
-            }
-        };
-        session.Task = provider.RunAsync(session.Stop.Token); Observe(session); SaveSettings(); await Task.CompletedTask;
-    }
     private async Task Discover()
     {
         var uri = ParseAddress(address.Text);
@@ -265,14 +240,6 @@ public sealed partial class MainWindow : Window
         return await dialog.ShowDialog<string?>(this);
     }
     private bool IsMachineProfile => OperatingSystem.IsWindows() && Path.GetFullPath(dataDirectory).Equals(Path.GetFullPath(ShareUsbSettings.DefaultDirectory), StringComparison.OrdinalIgnoreCase);
-    private string? HubPassword() => !string.IsNullOrEmpty(hubPassword.Text) ? hubPassword.Text
-        : savedSettings.ProtectedHubPassword is { } value ? SecureConfiguration.Unprotect(value) : null;
-    private async Task StopPublishing()
-    {
-        publishEnabled = false; SaveSettings();
-        if (hubSession is not null) { await hubSession.StopAsync(); hubSession = null; }
-        publicAddress.Text = ""; Write("Hub publishing stopped.");
-    }
     private async Task ApplyStartup()
     {
         RequireWindows();
@@ -288,7 +255,6 @@ public sealed partial class MainWindow : Window
             await serviceGate.WaitAsync(lifetime.Token);
             try
             {
-                if (hubSession is not null) { await hubSession.StopAsync(); hubSession = null; }
                 if (service is not null) { await service.DisposeAsync(); service = null; }
             }
             finally { serviceGate.Release(); }
@@ -324,11 +290,11 @@ public sealed partial class MainWindow : Window
         try
         {
             registry.Reload(); var state = WindowsServices.Status(ShareUsbWindowsService.Name);
-            if (state != "Running") { SetServiceStatus($"Windows service: {state ?? "not installed"}"); publicAddress.Text = ""; await RenderShares(); return; }
+            if (state != "Running") { SetServiceStatus($"Windows service: {state ?? "not installed"}"); await RenderShares(); return; }
             var status = SecureConfiguration.Read<ShareUsbRuntimeStatus>(Path.Combine(dataDirectory, "status.json"));
             if (status is null || DateTimeOffset.UtcNow - status.UpdatedAt > TimeSpan.FromSeconds(30)) { SetServiceStatus("Windows service starting…"); return; }
             SetServiceStatus($"Windows service · {status.Message}");
-            localAddress.Text = $"http://127.0.0.1:{status.Port}/"; publicAddress.Text = status.PublicAddress ?? "";
+            localAddress.Text = $"http://127.0.0.1:{status.Port}/";
             await RenderShares();
         }
         catch (Exception e) when (e is IOException or JsonException or OperationCanceledException) { if (!lifetime.IsCancellationRequested) Write(e.Message); }
@@ -369,13 +335,6 @@ public sealed partial class MainWindow : Window
         }
     }
     private void Update(RunningSession session, string status) { Write(status); Dispatcher.UIThread.Post(() => { session.Status.Text = status; if (session.Receiver is not null) RenderConnections(); }); }
-    private async void Observe(RunningSession session)
-    {
-        try { await session.Task; }
-        catch (OperationCanceledException) when (session.Stop.IsCancellationRequested) { }
-        catch (Exception e) { Write(e.Message); }
-        finally { Update(session, "Connection stopped"); }
-    }
     private void Write(string text) => Dispatcher.UIThread.Post(() =>
     {
         var value = $"{DateTime.Now:HH:mm:ss}  {text}\n{log.Text}"; log.Text = value[..Math.Min(value.Length, 20000)]; latestActivity.Text = text;
@@ -413,15 +372,7 @@ public sealed partial class MainWindow : Window
     private void SaveSettings()
     {
         var port = int.TryParse(servicePort.Text, out var value) ? value : throw new ArgumentException("Invalid service port.");
-        var protectedPassword = savedSettings.ProtectedHubPassword;
-        if (OperatingSystem.IsWindows() && !string.IsNullOrEmpty(hubPassword.Text))
-        {
-            var same = false;
-            if (protectedPassword is not null)
-                try { same = SecureConfiguration.Unprotect(protectedPassword) == hubPassword.Text; } catch (System.Security.Cryptography.CryptographicException) { }
-            if (!same) protectedPassword = SecureConfiguration.Protect(hubPassword.Text);
-        }
-        savedSettings = new ShareUsbSettings(port, allowLan.IsChecked == true, sharingEnabled, publishEnabled, hub.Text, hubUser.Text, protectedPassword, address.Text);
+        savedSettings = new ShareUsbSettings(port, allowLan.IsChecked == true, sharingEnabled, address.Text);
         savedSettings.Save(dataDirectory);
     }
     private void RestoreSettings()
@@ -429,10 +380,9 @@ public sealed partial class MainWindow : Window
         try
         {
             savedSettings = ShareUsbSettings.Load(dataDirectory);
-            hub.Text = savedSettings.Hub ?? "https://hub.example.com"; hubUser.Text = savedSettings.User;
             servicePort.Text = savedSettings.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
             address.Text = savedSettings.Address ?? "http://127.0.0.1:4000/"; allowLan.IsChecked = savedSettings.AllowLan;
-            sharingEnabled = savedSettings.SharingEnabled; publishEnabled = savedSettings.HubEnabled;
+            sharingEnabled = savedSettings.SharingEnabled;
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { Write("Settings could not be loaded."); }
     }

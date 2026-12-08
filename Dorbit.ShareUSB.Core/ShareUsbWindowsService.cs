@@ -10,7 +10,7 @@ public static class ShareUsbWindowsService
 {
     public const string Name = "Dorbit.ShareUSB";
     public static WindowsServicePlan Plan(string directory) => new(Name, Path.Combine(directory, "bin", "Dorbit.ShareUSB.exe"),
-        ["--windows-service", "--data-dir", directory], "Dorbit shared USB service and Hub publisher; runs before user sign-in.");
+        ["--windows-service", "--data-dir", directory], "Dorbit shared USB service; runs before user sign-in.");
     public static async Task InstallAsync(string directory, CancellationToken ct)
     {
         WindowsServices.RequireAdministrator();

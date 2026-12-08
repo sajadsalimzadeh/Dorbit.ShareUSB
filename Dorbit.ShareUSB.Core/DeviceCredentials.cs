@@ -1,8 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
-using Dorbit.ShareUSB.Core.Network;
 
 namespace Dorbit.ShareUSB.Core;
+
+public sealed record DeviceAuthorization(int Status = 200);
 
 public sealed record DeviceCredentialState(string? Salt, string? PasswordHash);
 
@@ -30,7 +31,7 @@ public sealed class DeviceCredentials
     }
     public DeviceCredentialState Export() => state;
     public static DeviceCredentials Restore(DeviceCredentialState state) => new(state);
-    public Admission Authorize(IReadOnlyDictionary<string, string> headers)
+    public DeviceAuthorization Authorize(IReadOnlyDictionary<string, string> headers)
     {
         if (!RequiresAuthentication) return new();
         var value = headers.FirstOrDefault(h => h.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase)).Value;

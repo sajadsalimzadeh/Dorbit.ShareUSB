@@ -1,0 +1,15 @@
+# ShareUSB HTTP/WebSocket service
+
+ShareUSB starts one HTTP/WebSocket listener on loopback TCP 4000 (configurable in Settings). Optional LAN binding uses this same port. All devices share this listener. Remote access and TCP tunneling belong to external applications; point them at this service port. ShareUSB has no tunnel publisher or tunnel account settings.
+
+- `GET /api/devices`: public catalogue containing only `id`, `description`, `requiresAuthentication`, `connected`, and `available`. Availability indicates whether the provider backend is enabled/prepared, not a physical-presence probe. It does not disclose usernames, salts, or password hashes.
+- `GET /api/devices/{id}/access`: checks the selected device's Basic Authorization header without reserving it; 204 on success, 401 for bad credentials, 409 for a busy device, 404 if removed, 503 if sharing is paused. The GUI checks this before invoking the receiving driver.
+- `GET /devices/{id}/connect`: ordinary WebSocket upgrade using that device's credentials. Authorization and an exclusive per-device lease are checked atomically before accepting the socket. Multiple distinct devices can hold leases concurrently. Binary WebSocket data is the selected device's USB/IP byte stream; the inner gateway validates the requested bus ID, filters device-list replies and rejects imports of any other USB.
+
+The receiving GUI fetches the JSON catalogue, lets the user choose a device and prompts for its password only when required, and constructs the connection path automatically. `DeviceConnection` adapts its device WebSocket to the existing native USBip driver's loopback TCP connection, with re-attachment after disconnects. These are ordinary application WebSockets.
+
+Shared definitions persist locally in `shares.json`. Each credential has a random salt and PBKDF2-SHA256 hash; raw device passwords are not stored. Credential changes, removal and pause cancel affected leases; service restart cancels all hosted device connections but preserves definitions. There is no remote management API. The GUI owns mutations. Source-device driver preparation still uses usbipd-win; destination virtual-device creation still uses the signed USBip driver, with no new kernel code.
+
+Device authentication is password-only: Authorization: Basic base64(":" + password). The empty username slot has no identity meaning; legacy nonempty username slots are ignored. The password may contain colons. Passwords are checked by the ShareUSB provider, independently of external tunnel accounts. A receiver Pause cancels and waits for USB detach; Resume creates a fresh transport using its retained in-memory credentials.
+
+Windows startup uses real Automatic LocalSystem services. ShareUSB uses Dorbit.ShareUSB. Machine-profile configuration is under ProgramData/Dorbit with SYSTEM/Administrators ACLs. No password is passed in the service ImagePath. ShareUSB polls saved shares/settings for changes, so the GUI and session-0 worker can share one catalogue and listener.

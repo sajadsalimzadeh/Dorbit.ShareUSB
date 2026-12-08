@@ -1,7 +1,5 @@
 using System.Security.AccessControl;
-using System.Security.Cryptography;
 using System.Security.Principal;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -52,15 +50,5 @@ public static class SecureConfiguration
             File.Move(temp, path, true);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
-    }
-    public static string Protect(string password)
-    {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Persisted startup credentials require Windows DPAPI.");
-        return Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(password), null, DataProtectionScope.LocalMachine));
-    }
-    public static string Unprotect(string protectedValue)
-    {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Persisted startup credentials require Windows DPAPI.");
-        return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(protectedValue), null, DataProtectionScope.LocalMachine));
     }
 }

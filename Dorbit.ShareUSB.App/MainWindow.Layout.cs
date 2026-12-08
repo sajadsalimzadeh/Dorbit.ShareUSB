@@ -34,7 +34,7 @@ public sealed partial class MainWindow
         var remote = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), Margin = new Thickness(0, 18, 0, 0) };
         var connectForm = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 0, 20) };
         var urlRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
-        address.Watermark = "https://hub.example.com/tunnels/HASH/";
+        address.Watermark = "http://192.168.1.10:4000/";
         urlRow.Children.Add(address);
         var load = ActionButton("refresh", "Load devices", Discover, true); Grid.SetColumn(load, 1); urlRow.Children.Add(load);
         var deviceRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
@@ -49,12 +49,10 @@ public sealed partial class MainWindow
         var settings = new StackPanel { Spacing = 14, Margin = new Thickness(0, 18) };
         settings.Children.Add(Card("Local service", serviceStatus, Field("Local service BASE_URL", localAddress),
             Row(Field("Shared service port", servicePort), ActionButton("refresh", "Save and restart", () => RestartService(), true)), allowLan,
-            Label("All shared devices use this one port. Loopback is sufficient for Hub publishing.")));
+            Label("All shared devices use this one port. Use an external tunnel for remote access, or enable LAN access.")));
         settings.Children.Add(Card("Windows startup", startup,
             Row(ActionButton("check", "Apply startup setting", ApplyStartup, true), ActionButton("play", "Start service", StartWindowsService, true), ActionButton("power", "Stop service", StopWindowsService, true)),
             Label("Runs before sign-in and keeps serving after this window closes. Saved settings and shares are used by the service.")));
-        settings.Children.Add(Card("Publish through Hub", Row(Field("Hub server", hub), Field("Hub username", hubUser), Field("Hub password", hubPassword)),
-            Row(ActionButton("network", "Publish service", PublishService, true), ActionButton("power", "Stop publishing", StopPublishing, true)), Field("Public service BASE_URL", publicAddress)));
         settings.Children.Add(Card("Windows USB drivers", dependencyStatus, Row(ActionButton("plus", "Install provider driver", () => Install(true), true), ActionButton("plus", "Install client driver", () => Install(false), true),
             ActionButton("refresh", "Check installation", () => { CheckDependencies(); return Task.CompletedTask; }, true))));
         var tabs = new TabControl { ItemsSource = new[] {

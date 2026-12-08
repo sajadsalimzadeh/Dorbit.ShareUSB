@@ -10,7 +10,7 @@ using Dorbit.ShareUSB.Core;
 
 internal static class StartupChecks
 {
-    public static async Task RunAsync(Uri? hub, Action<bool, string> check, CancellationToken ct)
+    public static async Task RunAsync(Action<bool, string> check, CancellationToken ct)
     {
         var credential = new DeviceCredentials("colon: رمز pass"); var state = credential.Export();
         var basic = Encoding.UTF8.GetString(Convert.FromBase64String(DeviceCredentials.Headers("colon: رمز pass")["Authorization"][6..]));
@@ -22,23 +22,18 @@ internal static class StartupChecks
             "Existing username/password shares migrate without changing their password");
 
         var directory = Path.Combine(Path.GetTempPath(), "Dorbit-startup-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
-        if (hub is not null) await HubFixture.Upsert(hub, "boot-user", "Boot-password-123", ct);
-        string? encrypted = null;
-        if (OperatingSystem.IsWindows())
-        {
-            encrypted = SecureConfiguration.Protect("Boot-password-123");
-            check(encrypted != "Boot-password-123" && SecureConfiguration.Unprotect(encrypted) == "Boot-password-123", "DPAPI machine-scoped Hub secret round trip");
-        }
         var writer = new SharedDeviceRegistry(Path.Combine(directory, "shares.json"));
         writer.Add(new("boot-1", "Persisted USB fixture"), new DeviceCredentials("first-password"));
-        var settings = new ShareUsbSettings(FreePort(), SharingEnabled: false, HubEnabled: encrypted is not null && hub is not null,
-            Hub: hub?.AbsoluteUri, User: "boot-user", ProtectedHubPassword: encrypted);
+        var settings = new ShareUsbSettings(FreePort(), SharingEnabled: false);
         settings.Save(directory);
-        check(!File.ReadAllText(Path.Combine(directory, "settings.json")).Contains("Boot-password-123"), "Persisted startup configuration never stores the plaintext Hub password");
         var plainSettings = Path.Combine(directory, "old-settings.json");
         File.WriteAllText(plainSettings, "{\"Port\":\"4000\",\"Hub\":\"https://example.com\",\"User\":\"legacy\"}");
-        check(SecureConfiguration.Read<ShareUsbSettings>(plainSettings) is { Port: 4000, User: "legacy" }, "Settings migration accepts the previous string port format");
+        check(SecureConfiguration.Read<ShareUsbSettings>(plainSettings) is { Port: 4000 }, "Settings migration accepts the previous string port format");
 
+        var migratedSettings = SecureConfiguration.Read<ShareUsbSettings>(plainSettings)!;
+        migratedSettings.Save(directory);
+        check(!File.ReadAllText(Path.Combine(directory, "settings.json")).Contains("Hub"), "Legacy Hub settings are ignored and removed on save");
+        settings.Save(directory);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var runtime = new ShareUsbRuntime(directory, (_, _) => Task.FromResult(true));
         var task = runtime.RunAsync(stop.Token);
@@ -70,12 +65,6 @@ internal static class StartupChecks
             await Wait(async () => !(await SharedServiceClient.DiscoverAsync(root, ct)).Single(d => d.Id == "boot-1").Connected, ct);
             await SharedServiceClient.CheckAccessAsync(root, "boot-1", "second-password", ct);
             check(true, "Cross-process password edit disconnects the old consumer and activates the new password");
-            if (encrypted is not null && hub is not null)
-            {
-                await Wait(() => Task.FromResult(SecureConfiguration.Read<ShareUsbRuntimeStatus>(Path.Combine(directory, "status.json"))?.PublicAddress is not null), ct);
-                var published = SecureConfiguration.Read<ShareUsbRuntimeStatus>(Path.Combine(directory, "status.json"))!.PublicAddress!;
-                check((await SharedServiceClient.DiscoverAsync(new Uri(published), ct)).Count == 2, "Headless boot runtime automatically publishes its saved service through Hub");
-            }
             var oldPort = settings.Port;
             settings = settings with { Port = FreePort() }; settings.Save(directory);
             root = new Uri($"http://127.0.0.1:{settings.Port}/");
@@ -84,7 +73,7 @@ internal static class StartupChecks
             writer.Remove("boot-2");
             await Wait(async () => (await SharedServiceClient.DiscoverAsync(root, ct)).Count == 1, ct);
             check(true, "Background service applies shared-device removal without restarting");
-            check(!File.ReadAllText(Path.Combine(directory, "status.json")).Contains("Boot-password-123"), "Service status shared with the GUI does not expose credentials");
+            check(!File.ReadAllText(Path.Combine(directory, "status.json")).Contains("second-password"), "Service status shared with the GUI does not expose credentials");
         }
         finally
         {
@@ -102,7 +91,7 @@ internal static class StartupChecks
             check(true, "A new background process restores the last port, shares and changed password from persisted settings");
         }
         finally { await restartStop.CancelAsync(); try { await restartedTask; } catch (OperationCanceledException) { } }
-        settings = settings with { Port = FreePort(), HubEnabled = false, SharingEnabled = false }; settings.Save(directory);
+        settings = settings with { Port = FreePort(), SharingEnabled = false }; settings.Save(directory);
         using (var hostStop = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             var serviceHost = ShareUsbWindowsService.RunAsync(directory, windowsService: false, hostStop.Token);

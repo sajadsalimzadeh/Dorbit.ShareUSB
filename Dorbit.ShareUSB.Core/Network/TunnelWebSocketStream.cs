@@ -1,4 +1,4 @@
-// Owned by ShareUSB. Network compatibility follows docs/HUB-PROTOCOL.md; no Hub assembly is loaded.
+// ShareUSB device WebSocket transport; see docs/SHARED-SERVICE.md.
 using System.Net.WebSockets;
 
 namespace Dorbit.ShareUSB.Core.Network;

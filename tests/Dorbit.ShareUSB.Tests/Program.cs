@@ -8,17 +8,15 @@ var checks=0;
 void Check(bool condition,string name) { if(!condition) throw new Exception("FAIL: "+name); Console.WriteLine("PASS: "+name); checks++; }
 using var deadline=new CancellationTokenSource(TimeSpan.FromMinutes(3));
 var ct=deadline.Token;
-var hubText=Environment.GetEnvironmentVariable("SHAREUSB_TEST_HUB_URL");
-Uri? hub=string.IsNullOrEmpty(hubText)?null:new Uri(hubText);
-Console.WriteLine(hub is null ? "Standalone ShareUSB checks (no Hub required)" : "HTTP/WebSocket compatibility with external Hub: "+hub);
+Console.WriteLine("Standalone ShareUSB HTTP/WebSocket checks");
     var credentials = new DeviceCredentials("usb-password");
     Check(credentials.Authorize(DeviceCredentials.Headers("wrong")).Status == 401, "Independent device password rejected");
     Check(credentials.Authorize(DeviceCredentials.Headers("usb-password")).Status == 200, "Independent device password accepted");
     Check(new DeviceCredentials((string?)null).Authorize(new Dictionary<string, string>()).Status == 200, "Optional device authentication");
 
 await UsbGatewayTests(ct);
-await ShareUsbServiceChecks.RunAsync(hub,Check,ct);
-await StartupChecks.RunAsync(hub,Check,ct);
+await ShareUsbServiceChecks.RunAsync(Check,ct);
+await StartupChecks.RunAsync(Check,ct);
 await PauseChecks.RunAsync(Check,ct);
 Console.WriteLine($"ALL {checks} CHECKS PASSED");
 async Task UsbGatewayTests(CancellationToken token)

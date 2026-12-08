@@ -1,4 +1,4 @@
-// Owned by ShareUSB. Network compatibility follows docs/HUB-PROTOCOL.md; no Hub assembly is loaded.
+// ShareUSB device WebSocket transport; see docs/SHARED-SERVICE.md.
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
@@ -6,7 +6,7 @@ using System.Net.WebSockets;
 
 namespace Dorbit.ShareUSB.Core.Network;
 
-public sealed class ConsumerListener(Uri address, int port, IReadOnlyDictionary<string, string>? headers = null, bool rawTransport = true)
+public sealed class ConsumerListener(Uri address, int port, IReadOnlyDictionary<string, string>? headers = null)
 {
     public Action<string>? StatusChanged { get; set; }
     public int BoundPort { get; private set; }
@@ -44,7 +44,6 @@ public sealed class ConsumerListener(Uri address, int port, IReadOnlyDictionary<
                     client.NoDelay = true; Wire.Configure(socket);
                     socket.Options.CollectHttpResponseDetails = true;
                     foreach (var header in headers ?? new Dictionary<string, string>()) socket.Options.SetRequestHeader(header.Key, header.Value);
-                    if (rawTransport) socket.Options.SetRequestHeader("X-Dorbit-Transport", "tcp-v1");
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     timeout.CancelAfter(TimeSpan.FromSeconds(25));
                     await socket.ConnectAsync(Wire.WebSocketUri(address, address.AbsolutePath), timeout.Token);

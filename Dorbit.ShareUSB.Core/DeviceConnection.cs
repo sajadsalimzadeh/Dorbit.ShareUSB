@@ -18,7 +18,7 @@ public sealed class DeviceConnection(Uri address, string busId, string? password
                 // a stream holding the provider's device lease during the next attempt.
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 using var disconnected = new SemaphoreSlim(0, 1);
-                var listener = new ConsumerListener(address, 0, DeviceCredentials.Headers(password), rawTransport: false);
+                var listener = new ConsumerListener(address, 0, DeviceCredentials.Headers(password));
                 listener.StatusChanged = text => StatusChanged?.Invoke(text);
                 listener.StreamClosed += () => { try { disconnected.Release(); } catch (SemaphoreFullException) { } };
                 var listenerTask = listener.RunAsync(attempt.Token);
