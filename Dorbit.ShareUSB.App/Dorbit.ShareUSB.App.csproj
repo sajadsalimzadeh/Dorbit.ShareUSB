@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>WinExe</OutputType><AssemblyName>Dorbit.ShareUSB</AssemblyName><ApplicationManifest>app.manifest</ApplicationManifest><ApplicationIcon>Resources/ShareUSB.ico</ApplicationIcon></PropertyGroup>
+  <PropertyGroup>
+    <!-- Avalonia's native renderers must travel with a single-file executable. -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Dorbit.ShareUSB.Core/Dorbit.ShareUSB.Core.csproj" />
+    <PackageReference Include="Avalonia" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
+    <EmbeddedResource Include="Resources/*" />
+    <Content Include="../third-party/**" Link="third-party/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <Target Name="CheckBundledInstallers" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('Resources/usbipd-win_5.3.0_x64.msi') Or !Exists('Resources/usbipd-win_5.3.0_arm64.msi') Or !Exists('Resources/USBip-0.9.8.1-x64.exe') Or !Exists('Resources/USBip-0.9.8.1-arm64.exe')" Text="Missing USB installers. Run scripts/Get-Dependencies.ps1." />
+  </Target>
+</Project>

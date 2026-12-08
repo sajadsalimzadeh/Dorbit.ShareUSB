@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Dorbit.ShareUSB.App/Dorbit.ShareUSB.App.csproj" />
+  <Project Path="Dorbit.ShareUSB.Core/Dorbit.ShareUSB.Core.csproj" />
+  <Project Path="tests/Dorbit.ShareUSB.Tests/Dorbit.ShareUSB.Tests.csproj" />
+</Solution>
